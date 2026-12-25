@@ -1,0 +1,44 @@
+{
+  "name": "twiggy-genie",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Twiggy Genie - AI-powered food ordering platform using MCP, Vercel AI SDK, Gemini, Express, Prisma, and Next.js",
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "services/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "npm run dev --workspace=@twiggy/api",
+    "dev:web": "npm run dev --workspace=@twiggy/web",
+    "dev:api": "npm run dev --workspace=@twiggy/api",
+    "dev:mcp": "npm run dev --workspace=@twiggy/mcp",
+    "build": "npm run build:packages && npm run build:services && npm run build:web",
+    "build:packages": "npm run build --workspace=@twiggy/shared && npm run build --workspace=@twiggy/guardrails && npm run build --workspace=@twiggy/database",
+    "build:services": "npm run build --workspace=@twiggy/mcp && npm run build --workspace=@twiggy/agent && npm run build --workspace=@twiggy/api",
+    "build:web": "npm run build --workspace=@twiggy/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,css}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,md,css}\"",
+    "prisma:generate": "npm run prisma:generate --workspace=@twiggy/database",
+    "prisma:validate": "npm run prisma:validate --workspace=@twiggy/database",
+    "db:migrate": "npm run prisma:migrate --workspace=@twiggy/database",
+    "db:seed": "npm run db:seed --workspace=@twiggy/database",
+    "db:verify": "npm run db:verify --workspace=@twiggy/database",
+    "dataset:verify": "node scripts/verify-dataset.mjs",
+    "eval:intents": "node scripts/eval-intents.mjs"
+  },
+  "devDependencies": {
+    "prettier": "^3.5.3",
+    "tsx": "^4.23.16",
+    "typescript": "5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.base.json",
+  "files": [],
+  "references": [
+    { "path": "./packages/shared" },
+    { "path": "./packages/guardrails" },
+    { "path": "./packages/database" },
+    { "path": "./services/api" },
+    { "path": "./services/mcp" },
+    { "path": "./services/agent" }
+  ]
+}
