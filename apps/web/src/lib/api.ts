@@ -1,6 +1,25 @@
 import { APP_CONFIG } from "./config";
 
 const TOKEN_STORAGE_KEY = "twiggy_genie_jwt";
+const REMEMBER_IDENTIFIER_KEY = "twiggy_genie_saved_login";
+
+export function getRememberedIdentifier(): string {
+  if (typeof window === "undefined") {
+    return "";
+  }
+  return window.localStorage.getItem(REMEMBER_IDENTIFIER_KEY) ?? "";
+}
+
+export function setRememberedIdentifier(identifier: string | null): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  if (identifier && identifier.trim()) {
+    window.localStorage.setItem(REMEMBER_IDENTIFIER_KEY, identifier.trim());
+  } else {
+    window.localStorage.removeItem(REMEMBER_IDENTIFIER_KEY);
+  }
+}
 
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") {
@@ -37,6 +56,8 @@ export class ApiClientError extends Error {
 export interface UserSummary {
   id: string;
   email: string;
+  phone?: string | null;
+  phoneVerifiedAt?: string | null;
   name: string;
 }
 
@@ -102,6 +123,9 @@ export interface OrderPreviewData {
   confirmationToken: string;
   expiresAt: string;
   requiresExtraApproval: boolean;
+  budgetExceeded?: boolean;
+  budgetLimitInr?: number | null;
+  budgetOverageInr?: number;
   warnings: string[];
 }
 
@@ -177,14 +201,14 @@ async function apiFetch<TData>(
 }
 
 export const authApi = {
-  register(input: { email: string; password: string; name: string }) {
+  register(input: { email: string; password: string; name: string; phone?: string }) {
     return apiFetch<{ token: string; user: UserSummary; profile: ProfileData }>(
       "/api/v1/auth/register",
       { method: "POST", body: JSON.stringify(input) },
       null
     );
   },
-  login(input: { email: string; password: string }) {
+  login(input: { email?: string; identifier?: string; password: string }) {
     return apiFetch<{ token: string; user: UserSummary; profile: ProfileData }>(
       "/api/v1/auth/login",
       { method: "POST", body: JSON.stringify(input) },
@@ -324,6 +348,181 @@ export const agentApi = {
   }
 };
 
+export interface DiscoveryRestaurant {
+  id: string;
+  name: string;
+  city: string;
+  cuisine: string;
+  rating: number;
+  priceBand: number;
+  openHours: string;
+  isOpen: boolean;
+  isWithinHours: boolean;
+  isOrderable: boolean;
+  untrustedDataWarning?: boolean;
+}
+
+export interface DiscoveryDish {
+  id: string;
+  name: string;
+  vegType: string;
+  jainFriendly: boolean;
+  spiceLevel: number;
+  allergens: string[];
+  price: number;
+  prepMinutes: number;
+  rating: number;
+  restaurant?: { id?: string; name: string; city: string; cuisine?: string };
+}
+
+function buildQueryString(params: Record<string, string | number | boolean | undefined>): string {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== "") {
+      sp.set(k, String(v));
+    }
+  }
+  const qs = sp.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export const restaurantsApi = {
+  list(params: {
+    city?: string;
+    cuisine?: string;
+    search?: string;
+    minRating?: number;
+    maxPriceBand?: number;
+    openOnly?: boolean;
+    limit?: number;
+  } = {}) {
+    return apiFetch<{ restaurants: DiscoveryRestaurant[]; total: number }>(
+      `/api/v1/restaurants${buildQueryString(params)}`
+    );
+  }
+};
+
+export const dishesApi = {
+  search(params: {
+    query?: string;
+    city?: string;
+    cuisine?: string;
+    diet?: "veg" | "egg" | "nonveg" | "jain";
+    jainFriendly?: boolean;
+    maxPrice?: number;
+    minSpiceLevel?: number;
+    maxSpiceLevel?: number;
+    openOnly?: boolean;
+    limit?: number;
+  } = {}) {
+    return apiFetch<{ dishes: DiscoveryDish[]; total: number }>(
+      `/api/v1/dishes/search${buildQueryString(params)}`
+    );
+  }
+};
+
+export interface GroupOrderSummary {
+  id: string;
+  inviteCode: string;
+  status: string;
+  isHost: boolean;
+  memberCount: number;
+  itemCount: number;
+  subtotalInr: number;
+  restaurant: { id: string; name: string; city: string; cuisine: string } | null;
+  createdAt: string;
+}
+
+export interface GroupOrderDetail {
+  id: string;
+  inviteCode: string;
+  status: string;
+  hostUserId: string;
+  hostName: string;
+  restaurant: {
+    id: string;
+    name: string;
+    city: string;
+    cuisine: string;
+    rating: number;
+    openHours: string;
+    isOrderable: boolean;
+  } | null;
+  members: Array<{
+    id: string;
+    userId: string;
+    name: string;
+    role: string;
+    subtotalInr: number;
+  }>;
+  items: Array<{
+    id: string;
+    dishId: string;
+    dishName: string;
+    vegType: string;
+    jainFriendly: boolean;
+    price: number;
+    quantity: number;
+    lineTotalInr: number;
+    addedBy: { id: string; name: string };
+  }>;
+  itemCount: number;
+  subtotalInr: number;
+}
+
+export const groupOrdersApi = {
+  list() {
+    return apiFetch<{ groupOrders: GroupOrderSummary[] }>("/api/v1/group-orders");
+  },
+  create(restaurantId: string) {
+    return apiFetch<{ groupOrder: GroupOrderDetail }>("/api/v1/group-orders", {
+      method: "POST",
+      body: JSON.stringify({ restaurantId })
+    });
+  },
+  get(inviteCode: string) {
+    return apiFetch<{ groupOrder: GroupOrderDetail; menu: DiscoveryDish[] }>(
+      `/api/v1/group-orders/${encodeURIComponent(inviteCode)}`
+    );
+  },
+  join(inviteCode: string) {
+    return apiFetch<{ groupOrder: GroupOrderDetail }>(
+      `/api/v1/group-orders/${encodeURIComponent(inviteCode)}/join`,
+      { method: "POST" }
+    );
+  },
+  addItem(inviteCode: string, dishId: string, quantity = 1) {
+    return apiFetch<{ groupOrder: GroupOrderDetail }>(
+      `/api/v1/group-orders/${encodeURIComponent(inviteCode)}/items`,
+      { method: "POST", body: JSON.stringify({ dishId, quantity }) }
+    );
+  },
+  removeItem(inviteCode: string, itemId: string) {
+    return apiFetch<{ groupOrder: GroupOrderDetail }>(
+      `/api/v1/group-orders/${encodeURIComponent(inviteCode)}/items/${encodeURIComponent(itemId)}`,
+      { method: "DELETE" }
+    );
+  },
+  lock(inviteCode: string) {
+    return apiFetch<{ groupOrder: GroupOrderDetail }>(
+      `/api/v1/group-orders/${encodeURIComponent(inviteCode)}/lock`,
+      { method: "POST" }
+    );
+  },
+  unlock(inviteCode: string) {
+    return apiFetch<{ groupOrder: GroupOrderDetail }>(
+      `/api/v1/group-orders/${encodeURIComponent(inviteCode)}/unlock`,
+      { method: "POST" }
+    );
+  },
+  importToChat(inviteCode: string) {
+    return apiFetch<{ imported: boolean; inviteCode: string; restaurantName: string }>(
+      `/api/v1/group-orders/${encodeURIComponent(inviteCode)}/import-to-chat`,
+      { method: "POST" }
+    );
+  }
+};
+
 export const ordersApi = {
   preview(input: { deliveryAddress?: string; deliveryLat?: number; deliveryLng?: number }) {
     return apiFetch<OrderPreviewData>("/api/v1/orders/preview", {
@@ -367,7 +566,7 @@ export interface StreamEventPayload {
 }
 
 export async function streamAgentChat(
-  input: { message: string; conversationId?: string },
+  input: { message: string; conversationId?: string; selectedCity?: string },
   onEvent: (event: StreamEventPayload) => void,
   signal?: AbortSignal
 ): Promise<void> {

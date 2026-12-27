@@ -2,12 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { DietDot } from "@/components/DietIndicator";
 import {
-  addressesApi,
-  cartApi,
-  type CartData,
-  type SavedAddressData
-} from "@/lib/api";
+  ArrowRightIcon,
+  LockIcon,
+  MapPinIcon,
+  MinusIcon,
+  PlusIcon,
+  ShieldAlertIcon,
+  ShoppingBagIcon,
+  TrashIcon,
+  XIcon
+} from "@/components/Icons";
+import { addressesApi, cartApi, type CartData, type SavedAddressData } from "@/lib/api";
 
 interface CartPanelProps {
   cart: CartData | null;
@@ -22,6 +29,8 @@ interface CartPanelProps {
     recipientName?: string;
   }) => void;
   disabledPreview?: boolean;
+  onCloseMobile?: () => void;
+  onSelectedCityChange?: (city: string | null) => void;
 }
 
 /**
@@ -34,7 +43,9 @@ export function CartPanel({
   defaultAddress,
   onCartChange,
   onRequestChatPreview,
-  disabledPreview
+  disabledPreview,
+  onCloseMobile,
+  onSelectedCityChange
 }: CartPanelProps) {
   const [addresses, setAddresses] = useState<SavedAddressData[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string>("");
@@ -49,12 +60,18 @@ export function CartPanel({
         const def = res.addresses.find((a) => a.isDefault) ?? res.addresses[0];
         if (def) {
           setSelectedAddressId(def.id);
+          onSelectedCityChange?.(def.city);
         }
       })
       .catch(() => undefined);
-  }, []);
+  }, [onSelectedCityChange]);
 
   const itemCount = cart?.itemCount ?? 0;
+  const subtotal = cart?.subtotalInr ?? 0;
+  const freeDeliveryThreshold = 500;
+  const remainingForFreeDelivery = Math.max(0, freeDeliveryThreshold - subtotal);
+  const deliveryProgress = Math.min(100, (subtotal / freeDeliveryThreshold) * 100);
+  const selectedAddr = addresses.find((a) => a.id === selectedAddressId);
 
   async function handleQty(itemId: string, nextQty: number) {
     setBusyId(itemId);
@@ -74,118 +91,194 @@ export function CartPanel({
   }
 
   function handleContinueInChat() {
-    const selected = addresses.find((a) => a.id === selectedAddressId);
-    if (selected) {
+    if (selectedAddr) {
       onRequestChatPreview({
-        deliveryAddress: `${selected.addressLine}, ${selected.city}`,
-        deliveryLat: selected.lat,
-        deliveryLng: selected.lng,
-        label: selected.label,
-        recipientName: selected.recipientName
+        deliveryAddress: `${selectedAddr.addressLine}, ${selectedAddr.city}`,
+        deliveryLat: selectedAddr.lat,
+        deliveryLng: selectedAddr.lng,
+        label: selectedAddr.label,
+        recipientName: selectedAddr.recipientName
       });
     } else if (defaultAddress) {
       onRequestChatPreview({ deliveryAddress: defaultAddress });
     } else {
       onRequestChatPreview();
     }
+    onCloseMobile?.();
   }
 
   return (
-    <aside className="flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-sm">
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-        <div>
-          <h2 className="text-base font-semibold text-[var(--ink-primary)]">Your Cart</h2>
-          {cart?.restaurant && (
-            <p className="text-xs text-[var(--ink-muted)]">{cart.restaurant.name}</p>
+    <aside className="card-surface flex h-full max-h-[calc(100vh-7rem)] flex-col overflow-hidden rounded-3xl">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-gradient-to-r from-[#fffdf9] to-[#fff5ee] px-5 py-4">
+        <div className="flex items-center gap-2.5">
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--brand-soft)] text-[var(--brand-primary)] ring-1 ring-orange-200/70">
+            <ShoppingBagIcon size={17} />
+          </span>
+          <div>
+            <h2 className="text-sm font-extrabold text-[var(--ink-primary)]">Your Cart</h2>
+            {cart?.restaurant ? (
+              <p className="max-w-[190px] truncate text-[11px] font-medium text-[var(--ink-muted)]">
+                {cart.restaurant.name}
+              </p>
+            ) : (
+              <p className="text-[11px] text-[var(--ink-muted)]">Live synced cart</p>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="rounded-full bg-[var(--brand-primary)] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-xs">
+            {itemCount}
+          </span>
+          {onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Close cart"
+              className="rounded-lg p-1 text-[var(--ink-muted)] hover:bg-stone-100 lg:hidden"
+            >
+              <XIcon size={18} />
+            </button>
           )}
         </div>
-        <span className="rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-[var(--brand-primary-dark)]">
-          {itemCount} {itemCount === 1 ? "item" : "items"}
-        </span>
       </div>
 
-      {warnings.length > 0 && (
-        <div className="mt-3 space-y-1 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-          {warnings.map((w, idx) => (
-            <p key={idx}>• {w.message}</p>
-          ))}
-        </div>
-      )}
-
-      {!cart || cart.items.length === 0 ? (
-        <div className="py-10 text-center">
-          <p className="text-sm font-medium text-[var(--ink-primary)]">Your cart is empty</p>
-          <p className="mt-1.5 text-xs text-[var(--ink-muted)]">
-            Ask Genie for recommendations or click &ldquo;+ Add&rdquo; on any dish card.
+      {/* Free Delivery Progress Bar */}
+      {cart && cart.items.length > 0 && (
+        <div className="border-b border-[var(--border-subtle)] bg-emerald-50/50 px-5 py-2.5">
+          <p className="text-[11px] font-semibold text-emerald-800">
+            {remainingForFreeDelivery === 0
+              ? "Unlocked FREE delivery on this order!"
+              : `Add ₹${remainingForFreeDelivery} more for FREE delivery`}
           </p>
-        </div>
-      ) : (
-        <div className="mt-3 flex-1 space-y-3">
-          {cart.items.map((item) => (
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-emerald-100">
             <div
-              key={item.id}
-              className="rounded-xl border border-[var(--border-subtle)] bg-stone-50/70 p-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm font-medium text-[var(--ink-primary)]">{item.dishName}</p>
-                  <p className="text-xs text-[var(--ink-muted)]">
-                    ₹{item.unitPriceInr} each · {item.vegType}
-                    {item.jainFriendly ? " · Jain" : ""}
-                  </p>
-                </div>
-                <span className="text-sm font-semibold text-[var(--ink-primary)]">
-                  ₹{item.lineTotalInr}
-                </span>
-              </div>
+              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-300"
+              style={{ width: `${deliveryProgress}%` }}
+            />
+          </div>
+        </div>
+      )}
 
-              <div className="mt-2.5 flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={busyId === item.id}
-                  onClick={() => handleQty(item.id, item.quantity - 1)}
-                  className="h-7 w-7 rounded-lg border border-[var(--border-subtle)] bg-white text-sm font-semibold hover:bg-stone-100 disabled:opacity-50"
-                >
-                  −
-                </button>
-                <span className="min-w-[20px] text-center text-sm font-medium">
-                  {item.quantity}
-                </span>
-                <button
-                  type="button"
-                  disabled={busyId === item.id}
-                  onClick={() => handleQty(item.id, item.quantity + 1)}
-                  className="h-7 w-7 rounded-lg border border-[var(--border-subtle)] bg-white text-sm font-semibold hover:bg-stone-100 disabled:opacity-50"
-                >
-                  +
-                </button>
-                <button
-                  type="button"
-                  disabled={busyId === item.id}
-                  onClick={() => handleQty(item.id, 0)}
-                  className="ml-auto text-xs text-red-600 hover:underline disabled:opacity-50"
-                >
-                  Remove
-                </button>
-              </div>
-            </div>
+      {/* Guardrail Warnings */}
+      {warnings.length > 0 && (
+        <div className="mx-4 mt-3 space-y-1 rounded-2xl border border-amber-200 bg-amber-50/90 p-3 text-[11px] text-amber-900">
+          {warnings.map((w, idx) => (
+            <p key={idx} className="flex items-start gap-1.5">
+              <ShieldAlertIcon size={13} className="mt-0.5 shrink-0 text-amber-600" />
+              <span>{w.message}</span>
+            </p>
           ))}
         </div>
       )}
 
-      <div className="mt-4 space-y-3 border-t border-[var(--border-subtle)] pt-4">
-        <div>
+      {/* Items List */}
+      <div className="custom-scroll flex-1 overflow-y-auto px-4 py-3">
+        {!cart || cart.items.length === 0 ? (
+          <div className="flex h-full min-h-[200px] flex-col items-center justify-center py-8 text-center">
+            <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--surface-canvas)] text-stone-400 ring-1 ring-[var(--border-subtle)]">
+              <ShoppingBagIcon size={24} />
+            </span>
+            <p className="mt-3 text-sm font-bold text-[var(--ink-primary)]">Your cart is empty</p>
+            <p className="mt-1 max-w-[220px] text-xs leading-relaxed text-[var(--ink-muted)]">
+              Ask Genie for safe dish suggestions or tap{" "}
+              <strong className="text-[var(--brand-primary-dark)]">+ Add to cart</strong> on any
+              dish card.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {cart.items.map((item) => (
+              <div
+                key={item.id}
+                className="animate-fade-in-up rounded-2xl border border-[var(--border-subtle)] bg-[#fcfaf7] p-3.5 transition hover:border-[var(--border-strong)]"
+              >
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-2">
+                    <div className="mt-1">
+                      <DietDot vegType={item.vegType} jainFriendly={item.jainFriendly} />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold leading-snug text-[var(--ink-primary)]">
+                        {item.dishName}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                        ₹{item.unitPriceInr} each
+                        {item.jainFriendly ? " · Jain" : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-sm font-extrabold text-[var(--ink-primary)]">
+                    ₹{item.lineTotalInr}
+                  </span>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between">
+                  <div className="inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-white p-0.5 shadow-xs">
+                    <button
+                      type="button"
+                      disabled={busyId === item.id}
+                      onClick={() => void handleQty(item.id, item.quantity - 1)}
+                      aria-label="Decrease quantity"
+                      className="inline-flex h-6 w-7 items-center justify-center rounded-lg text-[var(--ink-primary)] transition hover:bg-stone-100 disabled:opacity-40"
+                    >
+                      <MinusIcon size={12} />
+                    </button>
+                    <span className="min-w-[26px] text-center text-xs font-bold text-[var(--ink-primary)]">
+                      {item.quantity}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busyId === item.id}
+                      onClick={() => void handleQty(item.id, item.quantity + 1)}
+                      aria-label="Increase quantity"
+                      className="inline-flex h-6 w-7 items-center justify-center rounded-lg text-[var(--brand-primary-dark)] transition hover:bg-orange-50 disabled:opacity-40"
+                    >
+                      <PlusIcon size={12} />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busyId === item.id}
+                    onClick={() => void handleQty(item.id, 0)}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-red-600 transition hover:bg-red-50 disabled:opacity-40"
+                  >
+                    <TrashIcon size={12} />
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Footer Summary & Chat CTA */}
+      <div className="space-y-3 border-t border-[var(--border-subtle)] bg-[#fffdf9] p-4">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-3">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-medium text-[var(--ink-muted)]">Delivery Profile</label>
-            <Link href="/profile" className="text-[11px] font-semibold text-[var(--brand-primary)] hover:underline">
+            <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--ink-secondary)]">
+              <MapPinIcon size={12} className="text-[var(--brand-primary)]" />
+              Delivery Profile
+            </label>
+            <Link
+              href="/profile"
+              className="text-[11px] font-bold text-[var(--brand-primary)] hover:underline"
+            >
               Manage
             </Link>
           </div>
           {addresses.length > 0 ? (
             <select
               value={selectedAddressId}
-              onChange={(e) => setSelectedAddressId(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-white px-2.5 py-2 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--brand-primary)]"
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setSelectedAddressId(nextId);
+                const match = addresses.find((a) => a.id === nextId);
+                onSelectedCityChange?.(match?.city ?? null);
+              }}
+              className="mt-1.5 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-2.5 py-2 text-xs font-medium text-[var(--ink-primary)] outline-none focus:border-[var(--brand-primary)]"
             >
               {addresses.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -195,18 +288,25 @@ export function CartPanel({
             </select>
           ) : (
             <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
-              {defaultAddress || "Add saved addresses in Profile for quick selection."}
+              {defaultAddress || "Add saved addresses in Profile for one-tap selection."}
             </p>
           )}
         </div>
 
-        <div className="flex items-center justify-between text-sm font-semibold text-[var(--ink-primary)]">
-          <span>Subtotal</span>
-          <span>₹{cart?.subtotalInr ?? 0}</span>
+        <div className="flex items-center justify-between px-1">
+          <span className="text-xs font-semibold text-[var(--ink-muted)]">Item Subtotal</span>
+          <span className="text-lg font-extrabold text-[var(--ink-primary)]">₹{subtotal}</span>
         </div>
 
+        {subtotal > 2000 && (
+          <div className="flex items-start gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">
+            <ShieldAlertIcon size={14} className="mt-0.5 shrink-0 text-amber-600" />
+            <span>Orders over ₹2,000 require extra explicit approval inside Genie Chat.</span>
+          </div>
+        )}
+
         {error && (
-          <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
             {error}
           </p>
         )}
@@ -215,13 +315,15 @@ export function CartPanel({
           type="button"
           disabled={!cart || cart.items.length === 0 || disabledPreview}
           onClick={handleContinueInChat}
-          className="w-full rounded-xl bg-[var(--brand-primary)] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--brand-primary-dark)] disabled:cursor-not-allowed disabled:bg-stone-300"
+          className="btn-brand flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold sm:text-sm"
         >
-          Review &amp; Order in Genie Chat →
+          <span>Review &amp; Order in Genie Chat</span>
+          <ArrowRightIcon size={15} />
         </button>
 
-        <p className="text-center text-[10px] leading-snug text-[var(--ink-muted)]">
-          Orders can only be confirmed inside the active Genie Chat conversation.
+        <p className="flex items-center justify-center gap-1 text-center text-[10px] font-medium text-[var(--ink-muted)]">
+          <LockIcon size={10} />
+          Orders can only be placed inside Genie Chat.
         </p>
       </div>
     </aside>

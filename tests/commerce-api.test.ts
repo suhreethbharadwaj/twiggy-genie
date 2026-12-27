@@ -475,7 +475,7 @@ describe.skipIf(!hasLiveEnv)("Commerce API live integration (Neon PostgreSQL)", 
     );
     expect(confirm.status).toBe(201);
     const orderId = confirm.body.data.order.id as string;
-    expect(confirm.body.data.order.status).toBe("CONFIRMED");
+    expect(confirm.body.data.order.status).toBe("PLACED");
     expect(confirm.body.data.order.deliveryAddress).toBe("12 MG Road, Bengaluru");
 
     // Reusing the same confirmation token MUST be rejected.
@@ -596,7 +596,7 @@ describe.skipIf(!hasLiveEnv)("Commerce API live integration (Neon PostgreSQL)", 
       chatProofHigh
     );
     expect(approved.status).toBe(201);
-    expect(approved.body.data.order.status).toBe("CONFIRMED");
+    expect(approved.body.data.order.status).toBe("PLACED");
     expect(approved.body.data.order.totalInr).toBeGreaterThan(2000);
   }, 45000);
 

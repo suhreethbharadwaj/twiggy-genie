@@ -1,0 +1,46 @@
+# Render Blueprint for Twiggy Genie Backend & MCP Server
+# Deploy @twiggy/web separately on Vercel pointing NEXT_PUBLIC_API_URL to twiggy-genie-api.
+services:
+  - type: web
+    name: twiggy-genie-mcp
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build:packages && npm run build --workspace=@twiggy/mcp
+    startCommand: npm run start --workspace=@twiggy/mcp
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MCP_PORT
+        value: 4001
+      - key: API_BASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+
+  - type: web
+    name: twiggy-genie-api
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build:packages && npm run build --workspace=@twiggy/mcp && npm run build --workspace=@twiggy/agent && npm run build --workspace=@twiggy/api
+    startCommand: npm run start --workspace=@twiggy/api
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: MCP_URL
+        sync: false
+      - key: FRONTEND_URL
+        sync: false

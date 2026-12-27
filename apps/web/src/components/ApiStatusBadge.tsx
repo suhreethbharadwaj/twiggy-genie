@@ -17,30 +17,35 @@ export function ApiStatusBadge() {
   }, []);
 
   const styles: Record<Status, string> = {
-    checking: "bg-amber-50 text-amber-800 border-amber-200",
-    online: "bg-emerald-50 text-emerald-800 border-emerald-200",
-    offline: "bg-stone-100 text-stone-700 border-stone-300"
+    checking: "bg-amber-50/90 text-amber-800 border-amber-200/90",
+    online: "bg-emerald-50/90 text-emerald-800 border-emerald-200/90",
+    offline: "bg-stone-100 text-stone-600 border-stone-300"
   };
 
   const labels: Record<Status, string> = {
-    checking: "Checking API...",
-    online: "API Online",
-    offline: "API Offline"
+    checking: "Connecting",
+    online: "API Live",
+    offline: "Offline"
   };
 
   return (
     <span
-      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${styles[status]}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold tracking-tight ${styles[status]}`}
     >
-      <span
-        className={`h-2 w-2 rounded-full ${
-          status === "online"
-            ? "bg-emerald-500"
-            : status === "checking"
-              ? "bg-amber-500"
-              : "bg-stone-400"
-        }`}
-      />
+      <span className="relative flex h-2 w-2">
+        {status === "online" && (
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-65" />
+        )}
+        <span
+          className={`relative inline-flex h-2 w-2 rounded-full ${
+            status === "online"
+              ? "bg-emerald-500"
+              : status === "checking"
+                ? "bg-amber-500 animate-soft-pulse"
+                : "bg-stone-400"
+          }`}
+        />
+      </span>
       {labels[status]}
     </span>
   );

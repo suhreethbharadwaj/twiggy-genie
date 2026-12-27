@@ -14,7 +14,7 @@ import { AppError } from "../middleware/error-handler.js";
 import { validateBody, validateQuery } from "../middleware/validate.js";
 import { estimateDeliveryEta } from "../utils/eta.js";
 import { getRestaurantAvailability } from "../utils/hours.js";
-import { canCancelOrder, ORDER_STATUS_TRANSITIONS } from "../utils/order-status.js";
+import { canCancelOrder, canTransitionOrderStatus, ORDER_STATUS_TRANSITIONS } from "../utils/order-status.js";
 import { calculateOrderTotals } from "../utils/pricing.js";
 import {
   CONFIRMATION_TTL_MINUTES,
@@ -37,6 +37,10 @@ const confirmOrderSchema = z.object({
 
 const cancelOrderSchema = z.object({
   reason: z.string().trim().max(250).optional()
+});
+
+const transitionOrderStatusSchema = z.object({
+  status: z.enum(ORDER_STATUS_VALUES)
 });
 
 const listOrdersQuerySchema = z.object({
@@ -161,7 +165,18 @@ export function createOrdersRouter(jwtSecret?: string): Router {
       }
 
       const requiresExtraApproval = pricing.totalInr > HIGH_VALUE_ORDER_THRESHOLD_INR;
+      const budgetWarning = violations.find((v) => v.rule === "BUDGET_EXCEEDED");
+      const budgetExceeded = Boolean(budgetWarning);
+      const budgetOverageInr =
+        budgetExceeded && typeof profile.budgetPerOrderInr === "number"
+          ? pricing.totalInr - profile.budgetPerOrderInr
+          : 0;
       const warnings: string[] = [];
+      if (budgetWarning) {
+        warnings.push(
+          `${budgetWarning.message} Confirm explicitly inside Genie Chat if you still want to place this order.`
+        );
+      }
       if (requiresExtraApproval) {
         warnings.push(
           `Order total Rs. ${pricing.totalInr} exceeds Rs. ${HIGH_VALUE_ORDER_THRESHOLD_INR}. Pass confirmHighValue: true when confirming.`
@@ -222,6 +237,9 @@ export function createOrdersRouter(jwtSecret?: string): Router {
           confirmationToken: rawToken,
           expiresAt: expiresAt.toISOString(),
           requiresExtraApproval,
+          budgetExceeded,
+          budgetLimitInr: profile.budgetPerOrderInr,
+          budgetOverageInr,
           warnings
         }
       });
@@ -412,7 +430,7 @@ export function createOrdersRouter(jwtSecret?: string): Router {
           data: {
             userId,
             restaurantId: cart.restaurant.id,
-            status: "CONFIRMED",
+            status: "PLACED",
             subtotalInr: pricing.subtotalInr,
             deliveryFeeInr: pricing.deliveryFeeInr,
             taxInr: pricing.taxInr,
@@ -553,6 +571,57 @@ export function createOrdersRouter(jwtSecret?: string): Router {
       next(error);
     }
   });
+
+  router.post(
+    "/:id/status",
+    validateBody(transitionOrderStatusSchema),
+    async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const userId = req.user!.userId;
+        const orderId = String(req.params.id ?? "");
+        const { status: targetStatus } = req.body as z.infer<typeof transitionOrderStatusSchema>;
+
+        const updatedOrder = await prisma.$transaction(
+          async (tx) => {
+            const existing = await tx.order.findFirst({ where: { id: orderId, userId } });
+            if (!existing) {
+              throw new AppError(404, "ORDER_NOT_FOUND", "Order not found.");
+            }
+            if (!canTransitionOrderStatus(existing.status, targetStatus)) {
+              throw new AppError(
+                409,
+                "INVALID_STATUS_TRANSITION",
+                `Cannot transition order from "${existing.status}" to "${targetStatus}".`
+              );
+            }
+            const claimed = await tx.order.updateMany({
+              where: { id: existing.id, userId, status: existing.status },
+              data: { status: targetStatus }
+            });
+            if (claimed.count !== 1) {
+              throw new AppError(
+                409,
+                "INVALID_STATUS_TRANSITION",
+                "Order status changed concurrently."
+              );
+            }
+            return tx.order.findUniqueOrThrow({
+              where: { id: existing.id },
+              include: {
+                items: true,
+                restaurant: { select: { id: true, name: true, city: true, cuisine: true } }
+              }
+            });
+          },
+          { maxWait: 10000, timeout: 15000 }
+        );
+
+        res.status(200).json({ data: { order: updatedOrder } });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
 
   router.post(
     "/:id/cancel",

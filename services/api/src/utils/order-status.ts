@@ -1,17 +1,37 @@
 import type { OrderStatus } from "@twiggy/shared";
 
+/**
+ * Exact M2 order lifecycle:
+ * PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED
+ * Cancellation is only allowed before the order goes out for delivery.
+ * DELIVERED and CANCELLED are terminal states.
+ */
 export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
-  PENDING_CONFIRMATION: ["CONFIRMED", "CANCELLED"],
-  CONFIRMED: ["PREPARING", "CANCELLED"],
+  PLACED: ["ACCEPTED", "CANCELLED"],
+  ACCEPTED: ["PREPARING", "CANCELLED"],
   PREPARING: ["OUT_FOR_DELIVERY", "CANCELLED"],
   OUT_FOR_DELIVERY: ["DELIVERED"],
   DELIVERED: [],
   CANCELLED: []
 };
 
+export const NEXT_SIMULATED_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
+  PLACED: "ACCEPTED",
+  ACCEPTED: "PREPARING",
+  PREPARING: "OUT_FOR_DELIVERY",
+  OUT_FOR_DELIVERY: "DELIVERED"
+};
+
+export const ACTIVE_SIMULATED_STATUSES: readonly OrderStatus[] = [
+  "PLACED",
+  "ACCEPTED",
+  "PREPARING",
+  "OUT_FOR_DELIVERY"
+];
+
 export const CANCELLABLE_ORDER_STATUSES: readonly OrderStatus[] = [
-  "PENDING_CONFIRMATION",
-  "CONFIRMED",
+  "PLACED",
+  "ACCEPTED",
   "PREPARING"
 ];
 

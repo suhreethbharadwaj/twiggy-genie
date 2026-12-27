@@ -7,6 +7,7 @@ import { createAgentRouter } from "./agent.js";
 import { createAuthRouter } from "./auth.js";
 import { createCartRouter } from "./cart.js";
 import { createDishesRouter } from "./dishes.js";
+import { createGroupOrdersRouter } from "./group-orders.js";
 import { healthRouter } from "./health.js";
 import { createOrdersRouter } from "./orders.js";
 import { createProfileRouter } from "./profile.js";
@@ -51,8 +52,8 @@ export function registerRoutes(env?: Partial<ApiEnv>): Router {
       version: "v1",
       status: "commerce_api_active",
       activeModel: process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite",
-      implementedModules: ["auth", "profile", "addresses", "restaurants", "dishes", "cart", "orders", "agent"],
-      plannedModules: ["group-orders", "events"]
+      implementedModules: ["auth", "profile", "addresses", "restaurants", "dishes", "cart", "orders", "agent", "group-orders"],
+      plannedModules: ["events"]
     });
   });
 
@@ -64,7 +65,7 @@ export function registerRoutes(env?: Partial<ApiEnv>): Router {
   apiV1.use("/cart", createCartRouter(jwtSecret));
   apiV1.use("/orders", createOrdersRouter(jwtSecret));
   apiV1.use("/agent", createAgentRouter(jwtSecret));
-  apiV1.use("/group-orders", createPlannedRouter("Group Orders (Bonus 3)", true, jwtSecret));
+  apiV1.use("/group-orders", createGroupOrdersRouter(jwtSecret));
   apiV1.use("/events", createPlannedRouter("Live Tracking SSE", true, jwtSecret));
 
   rootRouter.use("/api/v1", apiV1);

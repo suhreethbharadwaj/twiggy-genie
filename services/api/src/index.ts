@@ -1,6 +1,7 @@
 import { loadRootEnv } from "@twiggy/database";
 import { createApp } from "./app.js";
 import { loadApiEnv } from "./config/env.js";
+import { startOrderStatusSimulator, stopOrderStatusSimulator } from "./utils/order-simulator.js";
 
 export { createApp } from "./app.js";
 export { loadApiEnv } from "./config/env.js";
@@ -16,10 +17,12 @@ function startServer(): void {
   const server = app.listen(env.PORT, () => {
     console.log(`[twiggy-api] Express Commerce API listening on http://localhost:${env.PORT}`);
     console.log(`[twiggy-api] Health endpoint: http://localhost:${env.PORT}/health`);
+    startOrderStatusSimulator();
   });
 
   const shutdown = (signal: string) => {
     console.log(`[twiggy-api] Received ${signal}, shutting down gracefully...`);
+    stopOrderStatusSimulator();
     server.close(() => {
       process.exit(0);
     });

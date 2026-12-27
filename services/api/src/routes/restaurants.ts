@@ -4,6 +4,7 @@ import { prisma, type Prisma } from "@twiggy/database";
 import { DIET_TYPES, DISH_VEG_TYPES } from "@twiggy/shared";
 import { AppError } from "../middleware/error-handler.js";
 import { validateQuery } from "../middleware/validate.js";
+import { estimateDeliveryEta } from "../utils/eta.js";
 import { getRestaurantAvailability } from "../utils/hours.js";
 import {
   sanitizeUntrustedRestaurantDescription,
@@ -14,8 +15,14 @@ const listRestaurantsQuerySchema = z.object({
   city: z.string().trim().min(1).optional(),
   cuisine: z.string().trim().min(1).optional(),
   search: z.string().trim().min(1).optional(),
+  diet: z.enum(DIET_TYPES).optional(),
+  vegType: z.enum(DISH_VEG_TYPES).optional(),
+  maxPrice: z.coerce.number().int().min(0).optional(),
   minRating: z.coerce.number().min(0).max(5).optional(),
   maxPriceBand: z.coerce.number().int().min(1).max(4).optional(),
+  deliveryLat: z.coerce.number().finite().min(-90).max(90).optional(),
+  deliveryLng: z.coerce.number().finite().min(-180).max(180).optional(),
+  maxEtaMinutes: z.coerce.number().int().min(1).max(300).optional(),
   openOnly: z
     .enum(["true", "false"])
     .transform((v) => v === "true")
@@ -92,12 +99,53 @@ export function createRestaurantsRouter(): Router {
       const query = res.locals.validatedQuery as z.infer<typeof listRestaurantsQuerySchema>;
       const openOnly = query.openOnly ?? true;
 
+      if (
+        (query.deliveryLat !== undefined && query.deliveryLng === undefined) ||
+        (query.deliveryLat === undefined && query.deliveryLng !== undefined)
+      ) {
+        throw new AppError(
+          400,
+          "INVALID_COORDINATES",
+          "Provide both deliveryLat and deliveryLng together, or omit both."
+        );
+      }
+
+      if (
+        query.maxEtaMinutes !== undefined &&
+        (query.deliveryLat === undefined || query.deliveryLng === undefined)
+      ) {
+        throw new AppError(
+          400,
+          "COORDINATES_REQUIRED_FOR_ETA_FILTER",
+          "Provide deliveryLat and deliveryLng when filtering by maxEtaMinutes."
+        );
+      }
+
+      // Build optional dish-level constraints so diet / vegType / maxPrice compose with restaurant filters.
+      const dishFilter: Prisma.DishWhereInput = {};
+      if (query.vegType) {
+        dishFilter.vegType = query.vegType;
+      }
+      if (query.diet === "veg") {
+        dishFilter.vegType = "veg";
+      } else if (query.diet === "egg") {
+        dishFilter.vegType = { in: ["veg", "egg"] };
+      } else if (query.diet === "jain") {
+        dishFilter.vegType = "veg";
+        dishFilter.jainFriendly = true;
+      }
+      if (query.maxPrice !== undefined) {
+        dishFilter.price = { lte: query.maxPrice };
+      }
+      const hasDishFilter = Object.keys(dishFilter).length > 0;
+
       const where: Prisma.RestaurantWhereInput = {
         ...(openOnly ? { isOpen: true } : {}),
         ...(query.city ? { city: { equals: query.city, mode: "insensitive" } } : {}),
         ...(query.cuisine ? { cuisine: { equals: query.cuisine, mode: "insensitive" } } : {}),
         ...(query.minRating !== undefined ? { rating: { gte: query.minRating } } : {}),
         ...(query.maxPriceBand !== undefined ? { priceBand: { lte: query.maxPriceBand } } : {}),
+        ...(hasDishFilter ? { dishes: { some: dishFilter } } : {}),
         ...(query.search
           ? {
               OR: [
@@ -111,11 +159,41 @@ export function createRestaurantsRouter(): Router {
 
       const rows = await prisma.restaurant.findMany({
         where,
+        include: {
+          dishes: {
+            select: { prepMinutes: true },
+            orderBy: { prepMinutes: "asc" },
+            take: 1
+          }
+        },
         orderBy: [{ rating: "desc" }, { id: "asc" }]
       });
 
-      const formatted = rows.map(formatRestaurantResponse);
-      const filtered = openOnly ? formatted.filter((r) => r.isOrderable) : formatted;
+      const formatted = rows.map((row) => {
+        const base = formatRestaurantResponse(row);
+        const minPrepMinutes = row.dishes[0]?.prepMinutes ?? 15;
+        const eta = estimateDeliveryEta({
+          maxPrepMinutes: minPrepMinutes,
+          restaurantLat: row.lat,
+          restaurantLng: row.lng,
+          deliveryLat: query.deliveryLat ?? null,
+          deliveryLng: query.deliveryLng ?? null
+        });
+        return {
+          ...base,
+          estimatedEtaMinutes: eta.estimatedEtaMinutes,
+          eta
+        };
+      });
+
+      let filtered = openOnly ? formatted.filter((r) => r.isOrderable) : formatted;
+      if (query.maxEtaMinutes !== undefined) {
+        filtered = filtered.filter(
+          (r) =>
+            r.estimatedEtaMinutes !== null && r.estimatedEtaMinutes <= query.maxEtaMinutes!
+        );
+      }
+
       const paged = filtered.slice(query.offset, query.offset + query.limit);
 
       res.status(200).json({

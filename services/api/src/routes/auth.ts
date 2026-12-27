@@ -6,6 +6,7 @@ import { prisma } from "@twiggy/database";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.js";
 import { AppError } from "../middleware/error-handler.js";
 import { validateBody } from "../middleware/validate.js";
+import { normalizeIndianPhone } from "../utils/sms.js";
 
 const BCRYPT_SALT_ROUNDS = 10;
 const JWT_EXPIRES_IN = "7d";
@@ -13,13 +14,19 @@ const JWT_EXPIRES_IN = "7d";
 const registerSchema = z.object({
   email: z.string().trim().email().toLowerCase(),
   password: z.string().min(8, "Password must be at least 8 characters long.").max(128),
-  name: z.string().trim().min(1, "Name is required.").max(100)
+  name: z.string().trim().min(1, "Name is required.").max(100),
+  phone: z.string().trim().max(20).optional()
 });
 
-const loginSchema = z.object({
-  email: z.string().trim().email().toLowerCase(),
-  password: z.string().min(1, "Password is required.")
-});
+const loginSchema = z
+  .object({
+    email: z.string().trim().min(1).optional(),
+    identifier: z.string().trim().min(1).optional(),
+    password: z.string().min(1, "Password is required.")
+  })
+  .refine((data) => Boolean((data.identifier ?? data.email)?.trim()), {
+    message: "Email or phone number is required."
+  });
 
 function getJwtSecret(explicitSecret?: string): string {
   const secret = explicitSecret ?? process.env.JWT_SECRET;
@@ -45,11 +52,37 @@ export function createAuthRouter(jwtSecret?: string): Router {
 
   router.post("/register", validateBody(registerSchema), async (req, res, next) => {
     try {
-      const { email, password, name } = req.body as z.infer<typeof registerSchema>;
+      const { email, password, name, phone: rawPhone } = req.body as z.infer<typeof registerSchema>;
+
+      let normalizedPhone: string | null = null;
+      if (rawPhone && rawPhone.trim().length > 0) {
+        normalizedPhone = normalizeIndianPhone(rawPhone);
+        if (!normalizedPhone) {
+          throw new AppError(
+            400,
+            "INVALID_PHONE",
+            "Please enter a valid 10-digit Indian mobile number."
+          );
+        }
+      }
 
       const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
       if (existing) {
         throw new AppError(409, "EMAIL_ALREADY_EXISTS", "An account with this email already exists.");
+      }
+
+      if (normalizedPhone) {
+        const existingPhone = await prisma.user.findUnique({
+          where: { phone: normalizedPhone },
+          select: { id: true }
+        });
+        if (existingPhone) {
+          throw new AppError(
+            409,
+            "PHONE_ALREADY_EXISTS",
+            "An account with this phone number already exists."
+          );
+        }
       }
 
       const passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
@@ -58,12 +91,14 @@ export function createAuthRouter(jwtSecret?: string): Router {
         const user = await tx.user.create({
           data: {
             email,
+            phone: normalizedPhone,
             name,
             passwordHash
           },
           select: {
             id: true,
             email: true,
+            phone: true,
             name: true,
             createdAt: true,
             updatedAt: true
@@ -98,20 +133,23 @@ export function createAuthRouter(jwtSecret?: string): Router {
 
   router.post("/login", validateBody(loginSchema), async (req, res, next) => {
     try {
-      const { email, password } = req.body as z.infer<typeof loginSchema>;
+      const body = req.body as z.infer<typeof loginSchema>;
+      const rawIdentifier = (body.identifier ?? body.email ?? "").trim();
+      const asPhone = normalizeIndianPhone(rawIdentifier);
+      const asEmail = rawIdentifier.includes("@") ? rawIdentifier.toLowerCase() : null;
 
       const user = await prisma.user.findUnique({
-        where: { email },
+        where: asPhone ? { phone: asPhone } : { email: asEmail ?? rawIdentifier.toLowerCase() },
         include: { profile: true }
       });
 
       if (!user) {
-        throw new AppError(401, "INVALID_CREDENTIALS", "Invalid email or password.");
+        throw new AppError(401, "INVALID_CREDENTIALS", "Invalid email/phone or password.");
       }
 
-      const passwordMatches = await bcrypt.compare(password, user.passwordHash);
+      const passwordMatches = await bcrypt.compare(body.password, user.passwordHash);
       if (!passwordMatches) {
-        throw new AppError(401, "INVALID_CREDENTIALS", "Invalid email or password.");
+        throw new AppError(401, "INVALID_CREDENTIALS", "Invalid email/phone or password.");
       }
 
       const token = signUserToken(user.id, user.email, jwtSecret);
@@ -122,6 +160,7 @@ export function createAuthRouter(jwtSecret?: string): Router {
           user: {
             id: user.id,
             email: user.email,
+            phone: user.phone,
             name: user.name,
             createdAt: user.createdAt,
             updatedAt: user.updatedAt
@@ -142,6 +181,7 @@ export function createAuthRouter(jwtSecret?: string): Router {
         select: {
           id: true,
           email: true,
+          phone: true,
           name: true,
           createdAt: true,
           updatedAt: true,

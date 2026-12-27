@@ -366,7 +366,7 @@ describe.skipIf(!hasLiveEnv)("MCP server end-to-end integration (/mcp Streamable
     })) as any;
     expect(placeRes.isError).toBeFalsy();
     const orderId = parseToolJson(placeRes).order.id as string;
-    expect(parseToolJson(placeRes).order.status).toBe("CONFIRMED");
+    expect(parseToolJson(placeRes).order.status).toBe("PLACED");
 
     // Token reuse blocked!
     const reuseRes = (await clientA.callTool({
@@ -391,7 +391,7 @@ describe.skipIf(!hasLiveEnv)("MCP server end-to-end integration (/mcp Streamable
     })) as any;
     expect(trackRes.isError).toBeFalsy();
     expect(parseToolJson(trackRes).orderId).toBe(orderId);
-    expect(parseToolJson(trackRes).status).toBe("CONFIRMED");
+    expect(parseToolJson(trackRes).status).toBe("PLACED");
 
     // Test manage_cart remove action on a newly added item.
     const addTmp = (await clientA.callTool({

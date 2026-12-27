@@ -5,6 +5,7 @@ import {
   authApi,
   getStoredToken,
   profileApi,
+  setRememberedIdentifier,
   setStoredToken,
   type ProfileData,
   type UserSummary
@@ -15,8 +16,8 @@ interface AuthContextValue {
   user: UserSummary | null;
   profile: ProfileData | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string, remember?: boolean) => Promise<void>;
+  register: (name: string, email: string, password: string, phone?: string) => Promise<void>;
   logout: () => void;
   refreshProfile: () => Promise<void>;
 }
@@ -40,7 +41,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .me(existing)
       .then((data) => {
         setToken(existing);
-        setUser({ id: data.id, email: data.email, name: data.name });
+        setUser({
+          id: data.id,
+          email: data.email,
+          phone: data.phone ?? null,
+          phoneVerifiedAt: data.phoneVerifiedAt ?? null,
+          name: data.name
+        });
         setProfile(data.profile ?? null);
       })
       .catch(() => {
@@ -52,21 +59,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const data = await authApi.login({ email, password });
+  const login = useCallback(async (identifier: string, password: string, remember = true) => {
+    const data = await authApi.login({ identifier, password });
     setStoredToken(data.token);
+    if (remember) {
+      setRememberedIdentifier(identifier);
+    } else {
+      setRememberedIdentifier(null);
+    }
     setToken(data.token);
     setUser(data.user);
     setProfile(data.profile);
   }, []);
 
-  const register = useCallback(async (name: string, email: string, password: string) => {
-    const data = await authApi.register({ name, email, password });
-    setStoredToken(data.token);
-    setToken(data.token);
-    setUser(data.user);
-    setProfile(data.profile);
-  }, []);
+  const register = useCallback(
+    async (name: string, email: string, password: string, phone?: string) => {
+      const data = await authApi.register({
+        name,
+        email,
+        password,
+        ...(phone ? { phone } : {})
+      });
+      setStoredToken(data.token);
+      setRememberedIdentifier(phone ?? email);
+      setToken(data.token);
+      setUser(data.user);
+      setProfile(data.profile);
+    },
+    []
+  );
 
   const logout = useCallback(() => {
     setStoredToken(null);

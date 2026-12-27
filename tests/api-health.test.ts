@@ -47,9 +47,19 @@ describe("Express Commerce API core & routing", () => {
     };
     expect(body.status).toBe("commerce_api_active");
     expect(body.implementedModules).toEqual(
-      expect.arrayContaining(["auth", "profile", "restaurants", "dishes", "cart", "orders", "agent"])
+      expect.arrayContaining([
+        "auth",
+        "profile",
+        "addresses",
+        "restaurants",
+        "dishes",
+        "cart",
+        "orders",
+        "agent",
+        "group-orders"
+      ])
     );
-    expect(body.plannedModules).toEqual(expect.arrayContaining(["group-orders", "events"]));
+    expect(body.plannedModules).toEqual(expect.arrayContaining(["events"]));
   });
 
   it("returns 401 on protected routes without a Bearer token", async () => {

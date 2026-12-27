@@ -1,62 +1,37 @@
-import { SUPPORTED_CITIES } from "@twiggy/shared";
-import { ActiveModelLabel } from "@/components/ActiveModelLabel";
 import { HomeActions } from "@/components/HomeActions";
-
-const FEATURES = [
-  {
-    title: "Gemini + 8 MCP Tools",
-    description:
-      "Multi-turn food discovery, dish search, cart management, preview, order placement, and tracking over Streamable HTTP."
-  },
-  {
-    title: "Deterministic Guardrails",
-    description:
-      "Veg, egg, Jain, allergen exclusions, open-hours checks, and ₹2,000 high-value re-confirmation enforced on the backend."
-  },
-  {
-    title: "Prompt-Injection Defense",
-    description:
-      "Restaurant descriptions are treated strictly as untrusted data — embedded instructions can never hijack orders or addresses."
-  },
-  {
-    title: "English & Hinglish",
-    description:
-      'Ask naturally like "bhaiya 2 paneer dishes bina peanut under 500" with streaming replies and interactive dish cards.'
-  }
-];
+import { HomeDiscoveryFeed } from "@/components/HomeDiscoveryFeed";
+import { SparklesIcon } from "@/components/Icons";
 
 export default function HomePage() {
   return (
-    <div className="space-y-10">
-      <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-8 shadow-sm sm:p-12">
-        <span className="inline-block rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-[var(--brand-primary-dark)]">
-          Live AI Product · Phase 7
-        </span>
-        <h1 className="mt-4 max-w-2xl text-3xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-5xl">
-          Order smarter with Twiggy Genie.
-        </h1>
-        <p className="mt-4 max-w-2xl text-base leading-relaxed text-[var(--ink-muted)]">
-          Chat in English or Hinglish to search 120 restaurants and 3,000 dishes across{" "}
-          {SUPPORTED_CITIES.join(", ")} — powered by <ActiveModelLabel />, MCP, and Neon PostgreSQL
-          with server-enforced dietary and allergen protection.
-        </p>
-
-        <HomeActions />
-      </section>
-
-      <section className="grid gap-4 sm:grid-cols-2">
-        {FEATURES.map((item) => (
-          <div
-            key={item.title}
-            className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 shadow-sm"
-          >
-            <h2 className="text-base font-semibold text-[var(--ink-primary)]">{item.title}</h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--ink-muted)]">
-              {item.description}
-            </p>
+    <div className="space-y-7 pb-6">
+      {/* Compact Food-First Hero Banner */}
+      <section className="card-surface relative overflow-hidden rounded-[2rem] px-6 py-6 sm:px-8 sm:py-7">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-20 -top-20 h-60 w-60 rounded-full bg-gradient-to-br from-orange-200/45 via-amber-100/35 to-transparent blur-3xl"
+        />
+        <div className="relative flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200/80 bg-[var(--brand-soft)] px-3 py-1 text-[11px] font-bold text-[var(--brand-primary-dark)]">
+              <SparklesIcon size={12} />
+              Live Restaurants &amp; Personalized Suggestions
+            </span>
+            <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] sm:text-4xl">
+              Discover &amp; order{" "}
+              <span className="bg-gradient-to-r from-[#e05324] to-[#b8320e] bg-clip-text text-transparent">
+                your next craving
+              </span>
+            </h1>
           </div>
-        ))}
+          <div className="-mt-6 lg:mt-0">
+            <HomeActions />
+          </div>
+        </div>
       </section>
+
+      {/* Live Restaurants, Dish Recommendations, Search & City Filters */}
+      <HomeDiscoveryFeed />
     </div>
   );
 }

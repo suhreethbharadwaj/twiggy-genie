@@ -25,8 +25,8 @@ export const DISH_VEG_TYPES = ["veg", "egg", "nonveg"] as const;
 export const HIGH_VALUE_ORDER_THRESHOLD_INR = 2000;
 
 export const ORDER_STATUS_VALUES = [
-  "PENDING_CONFIRMATION",
-  "CONFIRMED",
+  "PLACED",
+  "ACCEPTED",
   "PREPARING",
   "OUT_FOR_DELIVERY",
   "DELIVERED",

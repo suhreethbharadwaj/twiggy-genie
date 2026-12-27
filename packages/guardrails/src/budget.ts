@@ -20,11 +20,12 @@ export function checkBudgetAndHighValue(input: BudgetCheckInput): GuardrailViola
   ) {
     violations.push({
       rule: "BUDGET_EXCEEDED",
-      severity: "BLOCK",
-      message: `Order total Rs. ${input.orderTotalInr} exceeds your budget limit of Rs. ${input.budgetLimitInr}.`,
+      severity: "WARN",
+      message: `Order total Rs. ${input.orderTotalInr} exceeds your budget limit of Rs. ${input.budgetLimitInr} by Rs. ${input.orderTotalInr - input.budgetLimitInr}.`,
       metadata: {
         orderTotalInr: input.orderTotalInr,
-        budgetLimitInr: input.budgetLimitInr
+        budgetLimitInr: input.budgetLimitInr,
+        overageInr: input.orderTotalInr - input.budgetLimitInr
       }
     });
   }

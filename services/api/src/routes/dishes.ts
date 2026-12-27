@@ -92,9 +92,11 @@ export function createDishesRouter(jwtSecret?: string): Router {
           ])
         );
 
+        const appliedCity = query.city ?? profile?.defaultCity ?? undefined;
+
         const restaurantWhere: Prisma.RestaurantWhereInput = {
           ...(openOnly ? { isOpen: true } : {}),
-          ...(query.city ? { city: { equals: query.city, mode: "insensitive" } } : {}),
+          ...(appliedCity ? { city: { equals: appliedCity, mode: "insensitive" } } : {}),
           ...(query.cuisine ? { cuisine: { equals: query.cuisine, mode: "insensitive" } } : {})
         };
 

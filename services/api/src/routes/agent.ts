@@ -16,7 +16,8 @@ import { hashConfirmationToken } from "../utils/tokens.js";
 
 const chatRequestSchema = z.object({
   message: z.string().trim().min(1, "Message is required.").max(2000),
-  conversationId: z.string().trim().min(1).max(120).optional()
+  conversationId: z.string().trim().min(1).max(120).optional(),
+  selectedCity: z.string().trim().min(1).max(60).optional()
 });
 
 const confirmPreviewActionSchema = z.object({
@@ -252,6 +253,7 @@ export function createAgentRouter(jwtSecret?: string): Router {
           bearerToken,
           genieChatProof,
           message: body.message,
+          activeCity: body.selectedCity,
           conversationId,
           conversationStore: sharedConversationStore,
           abortSignal: abortController.signal,

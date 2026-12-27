@@ -32,8 +32,8 @@ enum PreferredLanguage {
 }
 
 enum OrderStatus {
-  PENDING_CONFIRMATION
-  CONFIRMED
+  PLACED
+  ACCEPTED
   PREPARING
   OUT_FOR_DELIVERY
   DELIVERED
@@ -54,12 +54,14 @@ enum GroupMemberRole {
 
 // 1. Users
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  name         String
-  passwordHash String   @map("password_hash")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  id              String    @id @default(cuid())
+  email           String    @unique
+  phone           String?   @unique
+  phoneVerifiedAt DateTime? @map("phone_verified_at")
+  name            String
+  passwordHash    String    @map("password_hash")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
   profile       UserProfile?
   preferences   UserPreference[]
@@ -72,6 +74,20 @@ model User {
   groupMembers  GroupOrderMember[]
 
   @@map("users")
+}
+
+// 1b. Phone OTP verification codes (hashed, single-use, short-lived)
+model PhoneOtp {
+  id         String    @id @default(cuid())
+  phone      String
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([phone, createdAt])
+  @@map("phone_otps")
 }
 
 // 2. User profiles (diet, allergens, budget, default delivery settings)
@@ -219,7 +235,7 @@ model Order {
   userId              String      @map("user_id")
   restaurantId        String      @map("restaurant_id")
   groupOrderId        String?     @map("group_order_id")
-  status              OrderStatus @default(PENDING_CONFIRMATION)
+  status              OrderStatus @default(PLACED)
   subtotalInr         Int         @map("subtotal_inr")
   deliveryFeeInr      Int         @map("delivery_fee_inr")
   taxInr              Int         @map("tax_inr")
