@@ -29,10 +29,15 @@ export function createMcpApp(env?: Partial<McpEnv>): Express {
   const apiBaseUrl = env?.API_BASE_URL ?? process.env.API_BASE_URL ?? "http://localhost:4000";
   const apiClient = new CommerceApiClient(apiBaseUrl);
 
+  const allowedOrigins = frontendUrl
+    .split(",")
+    .map((u) => u.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
   app.use(helmet());
   app.use(
     cors({
-      origin: frontendUrl,
+      origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
       credentials: true,
       allowedHeaders: ["Content-Type", "Authorization", "Mcp-Session-Id", "x-genie-chat-proof"]
     })

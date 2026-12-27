@@ -6,11 +6,16 @@ import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { registerRoutes } from "./routes/index.js";
 
 function buildAllowedOrigins(frontendUrl: string): string[] {
-  const origins = new Set<string>([frontendUrl]);
-  if (frontendUrl.includes("://localhost")) {
-    origins.add(frontendUrl.replace("://localhost", "://127.0.0.1"));
-  } else if (frontendUrl.includes("://127.0.0.1")) {
-    origins.add(frontendUrl.replace("://127.0.0.1", "://localhost"));
+  const origins = new Set<string>();
+  for (const raw of frontendUrl.split(",")) {
+    const cleaned = raw.trim().replace(/\/+$/, "");
+    if (!cleaned) continue;
+    origins.add(cleaned);
+    if (cleaned.includes("://localhost")) {
+      origins.add(cleaned.replace("://localhost", "://127.0.0.1"));
+    } else if (cleaned.includes("://127.0.0.1")) {
+      origins.add(cleaned.replace("://127.0.0.1", "://localhost"));
+    }
   }
   return Array.from(origins);
 }
