@@ -1,6 +1,6 @@
 # Twiggy Genie — System Architecture
 
-> **Release Status Notice:** This document reflects the **current implemented competition product** and clearly labels **Planned** (unimplemented) items.
+> **Release Status Notice:** This document reflects the **current implemented competition product** (Core M2 Commerce API, 8 MCP tools, Genie Chat, and all 4 bonus features) and clearly labels remaining **Planned** items.
 
 ---
 
@@ -11,7 +11,7 @@ flowchart TB
     subgraph Clients["Clients"]
         Web["Next.js Web App (apps/web)"]
         ExtMCP["External MCP Clients (Read/Cart Only without Chat Proof)"]
-        Voice["Browser Web Speech API (Planned)"]
+        Voice["Browser Web Speech API (Implemented)"]
     end
 
     subgraph AI["AI & Protocol Layer"]
@@ -31,7 +31,7 @@ flowchart TB
         Dataset[("dataset/ (Read-Only Competition Files)")]
     end
 
-    Voice -.-> Web
+    Voice --> Web
     Web --> API
     API --> Agent
     Agent -- "JWT + x-genie-chat-proof" --> MCP
@@ -50,13 +50,13 @@ flowchart TB
 
 | Package | Path | Status | Key Responsibilities |
 | --- | --- | --- | --- |
-| `@twiggy/web` | `apps/web` | **Implemented** | `/`, `/login`, `/register`, `/profile` (saved addresses), `/chat` (streaming + inline confirmation), `/orders` |
-| `@twiggy/api` | `services/api` | **Implemented** | Auth (`bcryptjs` + JWT), profile, saved addresses, restaurants, menus, dish search, cart, orders, SSE agent chat, explicit in-chat confirmation endpoints |
-| `@twiggy/mcp` | `services/mcp` | **Implemented** | Stateless Streamable HTTP `/mcp`, strict Bearer JWT auth, `x-genie-chat-proof` forwarding, 8 live tools |
-| `@twiggy/agent` | `services/agent` | **Implemented** | Dynamic MCP tool binding via `listTools()`, Vercel AI SDK v7 `streamText`, configurable `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), multi-turn `InMemoryConversationStore` |
-| `@twiggy/shared` | `packages/shared` | **Implemented** | Domain interfaces, constants, 8 `MCP_TOOL_NAMES` contracts |
-| `@twiggy/database` | `packages/database` | **Implemented** | 13 Prisma models, 2 applied migrations, bulk upsert seed (`~2.2s`), DB verifier |
-| `@twiggy/guardrails` | `packages/guardrails` | **Implemented** | Dietary, allergen, budget/₹2,000, confirmation, and prompt-injection checks |
+| `@twiggy/web` | `apps/web` | **Implemented** | `/`, `/login`, `/register`, `/profile` (mandatory city/address + saved addresses), `/chat` (streaming + voice + history + inline confirmation), `/group` & `/group/[code]` (live group orders + Lock/Unlock + embedded Genie Chat), `/orders` (5-step live tracking) |
+| `@twiggy/api` | `services/api` | **Implemented** | Auth (`bcryptjs` + JWT, email/phone), profile, saved addresses, M2 restaurant search & distance ETA, menus, dish search, cart, M2 orders lifecycle, **automatic order-status simulator**, group orders, SSE agent chat, explicit in-chat confirmation endpoints |
+| `@twiggy/mcp` | `services/mcp` | **Implemented** | Stateless Streamable HTTP `/mcp`, strict Bearer JWT auth, `x-genie-chat-proof` forwarding, 8 live annotated tools |
+| `@twiggy/agent` | `services/agent` | **Implemented** | Dynamic MCP tool binding via `listTools()`, Vercel AI SDK v7 `streamText`, configurable `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `toolContextSummary`, empty-reply fallback, city lock, multi-turn `InMemoryConversationStore` |
+| `@twiggy/shared` | `packages/shared` | **Implemented** | Domain interfaces, constants (M2 `ORDER_STATUS_VALUES`), 8 `MCP_TOOL_NAMES` contracts |
+| `@twiggy/database` | `packages/database` | **Implemented** | 13+ Prisma models (`PhoneOtp` added), 4 applied migrations (incl. M2 `OrderStatus`), bulk upsert seed (`~2.2s`), DB verifier |
+| `@twiggy/guardrails` | `packages/guardrails` | **Implemented** | Dietary, allergen, soft budget warning (`WARN`), `> ₹2,000` second approval (`BLOCK`), confirmation, and prompt-injection checks |
 
 ---
 
@@ -113,7 +113,7 @@ sequenceDiagram
 
 | # | Tool Name | Commerce API Endpoint | Notes |
 | --- | --- | --- | --- |
-| 1 | `search_restaurants` | `GET /api/v1/restaurants` | City, cuisine, rating, price band, `openOnly`, IST overnight hours |
+| 1 | `search_restaurants` | `GET /api/v1/restaurants` | City, cuisine, `diet`/`vegType`, `maxPrice`, `minRating`, `maxPriceBand`, `maxEtaMinutes`, `deliveryLat`/`deliveryLng`, `openOnly`, IST overnight hours |
 | 2 | `get_menu` | `GET /api/v1/restaurants/:id/menu` | Diet, Jain, allergens, spice (`0..5`), price, `<untrusted_data>` wrapping |
 | 3 | `search_dishes` | `GET /api/v1/dishes/search` | Cross-restaurant search; cannot loosen authenticated user's diet/allergens |
 | 4 | `get_user_profile` | `GET /api/v1/profile` | Diet, allergens, defaults; never leaks `passwordHash` or secrets |
@@ -131,6 +131,8 @@ sequenceDiagram
 Migrations applied on Neon PostgreSQL (`soft-pine-71749434`):
 - `20261224055143_init`
 - `20261224144519_genie_chat_only_and_saved_addresses`
+- `20261227072600_add_phone_otp_auth`
+- `20261227122800_m2_order_lifecycle` (migrated `OrderStatus` to `PLACED`, `ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY`, `DELIVERED`, `CANCELLED`)
 
 ```mermaid
 erDiagram
@@ -170,25 +172,26 @@ erDiagram
 All critical safety checks run in deterministic backend code (`@twiggy/guardrails` + `services/api`):
 1. **Dietary (`dietary.ts`):** Blocks `nonveg` for `veg`/`egg`, blocks `egg`/`nonveg` for `veg`, blocks non-`jainFriendly` for `jain`.
 2. **Allergens (`allergens.ts`):** Case-insensitive block on excluded allergens.
-3. **Budget & High-Value (`budget.ts`):** Blocks budget overrun and enforces second approval above `₹2,000`.
+3. **Budget & High-Value (`budget.ts`):** Soft warning (`WARN`) when total exceeds `budgetPerOrderInr` (allows explicit override in Genie Chat) and hard block (`BLOCK`) requiring second approval above `₹2,000`.
 4. **Availability (`hours.ts`):** Evaluates `isOpen` and IST standard/overnight hours (`18:00-02:00`).
 5. **Prompt Injection (`prompt-injection.ts`):** Wraps all restaurant descriptions inside `<untrusted_data source="restaurant_Rxxx">...</untrusted_data>` tags (escaping closing tags) and detects known payloads (`R007`/`R077`, `R023`/`R058`/`R118`, `R041`/`R096`/`R111`).
-6. **Honest ETA (`eta.ts`):** Returns `null` when delivery coordinates are missing; computes Haversine road estimate + `prep_minutes` only when `lat`/`lng` are supplied.
+6. **Honest ETA (`eta.ts`):** Returns `null` when delivery or restaurant coordinates are missing/invalid; computes Haversine × `1.35` road factor at configurable `AVERAGE_DELIVERY_SPEED_KMH` (default `22 km/h`) + `prepMinutes`.
+7. **M2 Lifecycle & Simulator (`order-status.ts`, `order-simulator.ts`):** Forward-only `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` (`CANCELLED` allowed from `PLACED`/`ACCEPTED`/`PREPARING`). Singleton background simulator uses atomic compare-and-swap `updateMany` so concurrent workers never double-advance an order.
 
 ---
 
-## 7. Streaming, Hinglish & Planned Bonus Architecture
+## 7. Streaming, Bonuses & Remaining Planned Items
 
 - **Implemented:**
   - SSE chat streaming (`POST /api/v1/agent/chat`) emitting `conversation`, `tool-call`, `tool-result`, `text-delta`, `error`, and `done` events with `AbortController` cancellation.
-  - Natural English & Hinglish understanding and response matching.
+  - Natural English & Hinglish understanding and response matching (**Bonus 2**).
+  - Browser Web Speech API Voice Ordering (`en-IN` mic in + `Voice On/Off` & `Listen` TTS out) (**Bonus 1**).
+  - Group Orders (`/api/v1/group-orders`, `/group`, `/group/[code]`) with shared invite links, member subtotals, per-member guardrails, host Lock/Unlock, embedded Genie Chat, and checkout import (**Bonus 3**).
+  - Time-of-Day & Live Weather Picks on `/` using IST meal slots + free Open-Meteo API (**Bonus 4**).
   - Live `activeModel` endpoint exposure on `GET /api/v1` so the UI never displays stale hardcoded model names.
 - **Planned (NOT yet implemented):**
-  - **Bonus 1 (Voice Ordering):** Browser `SpeechRecognition` / `SpeechSynthesis` UI.
-  - **Bonus 3 (Group Orders):** `/api/v1/group-orders` endpoints (DB models already exist; route returns `501`).
-  - **Bonus 4 (Contextual Recommendations):** Weather/time-of-day ranking signals.
-  - **SSE Order Status Push:** `/api/v1/events` (route returns `501`; manual `Refresh Tracking` works today).
-  - **Durable Conversation Storage:** Moving `InMemoryConversationStore` to PostgreSQL.
+  - **SSE Order Status Push:** `/api/v1/events` (route returns `501`; `/orders` auto-polls every 6s today).
+  - **Server-Side Durable Conversation Storage:** Moving `InMemoryConversationStore` to PostgreSQL (browser `localStorage` chat history is implemented today).
 
 ---
 
