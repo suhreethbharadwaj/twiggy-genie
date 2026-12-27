@@ -79,7 +79,7 @@ sequenceDiagram
     API->>Agent: streamGenieChat(genieChatProof)
     Agent->>MCP: POST /mcp (JWT + x-genie-chat-proof) -> preview_order
     MCP->>API: POST /api/v1/orders/preview (JWT + x-genie-chat-proof)
-    API->>DB: Invalidate prior unconsumed tokens; create OrderConfirmation (chatConfirmedAt = null)
+    API->>DB: Invalidate prior tokens and insert OrderConfirmation (chatConfirmedAt = null)
     API-->>Web: SSE tool-result renders InlineOrderConfirmationCard
 
     User->>Web: Click "Confirm Order Summary"
@@ -94,7 +94,7 @@ sequenceDiagram
 
     Web->>API: POST /api/v1/orders/confirm (token + conversationId)
     API->>DB: Atomic tx: verify user, channel="genie_chat", conversationId, cartId, total, chatConfirmedAt, highValueApprovedAt, unconsumed, unexpired
-    API->>DB: Claim token (consumedAt), create Order, clear cart
+    API->>DB: Claim token (consumedAt), insert Order, clear cart
 ```
 
 **Guaranteed rejections:**
